@@ -274,6 +274,16 @@ Available
 
 - Supabase Auth / JWT
 
+## Supabase Delivery Package
+
+This repository includes a Supabase handoff set for the hackathon:
+
+- [supabase/schema.sql](/Users/subhashkashyap/Documents/OdooHackathon/OdooHack_Project/supabase/schema.sql) for the database schema, RPC helpers, and RLS policies.
+- [.env.example](/Users/subhashkashyap/Documents/OdooHackathon/OdooHack_Project/.env.example) for the required client keys.
+- [docs/supabase-deliverables.md](/Users/subhashkashyap/Documents/OdooHackathon/OdooHack_Project/docs/supabase-deliverables.md) for the implementation checklist and submission scope.
+
+The current UI still runs on a localStorage prototype, but the Supabase files define the production-ready backend shape and business rules.
+
 ### Deployment
 
 - Vercel

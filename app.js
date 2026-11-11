@@ -20,7 +20,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const sidebarNavItems = document.querySelectorAll(".nav-item");
   const viewPanels = document.querySelectorAll(".view-panel");
   const pageTitle = document.getElementById("page-title");
-  
+
   const userAvatar = document.getElementById("user-avatar");
   const userDisplayName = document.getElementById("user-display-name");
   const userDisplayRole = document.getElementById("user-display-role");
@@ -32,29 +32,47 @@ document.addEventListener("DOMContentLoaded", () => {
   const alertsDropdown = document.getElementById("alerts-dropdown");
   const alertsList = document.getElementById("alerts-list");
   const clearAlertsBtn = document.getElementById("clear-alerts");
-  
+
   const toastContainer = document.getElementById("toast-container");
 
   // Load active session from sessionStorage (for page persistence)
-  const savedUser = sessionStorage.getItem("transitops_user");
-  if (savedUser) {
+  async function restoreSession() {
+    await window.TransitOpsDB.ready;
+
     try {
-      currentUser = JSON.parse(savedUser);
-      initAppSession(currentUser);
-    } catch (e) {
-      sessionStorage.removeItem("transitops_user");
+      const supabaseUser = await window.TransitOpsDB.getSessionUser();
+      if (supabaseUser) {
+        currentUser = supabaseUser;
+        sessionStorage.setItem("transitops_user", JSON.stringify(supabaseUser));
+        initAppSession(currentUser);
+        return;
+      }
+    } catch (error) {
+      console.warn("Supabase session restore failed:", error);
+    }
+
+    const savedUser = sessionStorage.getItem("transitops_user");
+    if (savedUser) {
+      try {
+        currentUser = JSON.parse(savedUser);
+        initAppSession(currentUser);
+      } catch (e) {
+        sessionStorage.removeItem("transitops_user");
+      }
     }
   }
 
+  restoreSession();
+
   // ==================== AUTHENTICATION & RBAC ====================
 
-  loginForm.addEventListener("submit", (e) => {
+  loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const email = loginEmailInput.value;
     const password = loginPasswordInput.value;
-    
+
     try {
-      const user = window.TransitOpsDB.login(email, password);
+      const user = await window.TransitOpsDB.login(email, password);
       sessionStorage.setItem("transitops_user", JSON.stringify(user));
       currentUser = user;
       initAppSession(currentUser);
@@ -65,7 +83,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // Quick Role Logins
-  quickRoleButtons.forEach(btn => {
+  quickRoleButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
       const email = btn.getAttribute("data-email");
       loginEmailInput.value = email;
@@ -74,7 +92,12 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  btnLogout.addEventListener("click", () => {
+  btnLogout.addEventListener("click", async () => {
+    try {
+      await window.TransitOpsDB.logout();
+    } catch (error) {
+      console.warn("Supabase logout failed:", error);
+    }
     sessionStorage.removeItem("transitops_user");
     currentUser = null;
     appView.style.display = "none";
@@ -87,7 +110,11 @@ document.addEventListener("DOMContentLoaded", () => {
     appView.style.display = "grid";
 
     // Setup profile view
-    const initials = user.name.split(" ").map(n => n[0]).join("").substring(0, 2);
+    const initials = user.name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .substring(0, 2);
     userAvatar.textContent = initials;
     userDisplayName.textContent = user.name;
     userDisplayRole.textContent = user.role.replace("_", " ");
@@ -103,29 +130,46 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function applyRBAC(role) {
     // Enable everything for manager
-    document.querySelectorAll(".rbac-mgr, .rbac-drv, .rbac-safety, .rbac-fin").forEach(el => el.style.display = "");
+    document
+      .querySelectorAll(".rbac-mgr, .rbac-drv, .rbac-safety, .rbac-fin")
+      .forEach((el) => (el.style.display = ""));
 
     if (role === "driver") {
       // Driver can see, but cannot add vehicles/drivers, or do financials
-      document.querySelectorAll(".rbac-mgr, .rbac-safety, .rbac-fin").forEach(el => el.style.display = "none");
-      document.querySelectorAll(".rbac-drv").forEach(el => el.style.display = "");
+      document
+        .querySelectorAll(".rbac-mgr, .rbac-safety, .rbac-fin")
+        .forEach((el) => (el.style.display = "none"));
+      document
+        .querySelectorAll(".rbac-drv")
+        .forEach((el) => (el.style.display = ""));
     } else if (role === "safety_officer") {
       // Safety officer manages drivers and compliance
-      document.querySelectorAll(".rbac-mgr, .rbac-drv, .rbac-fin").forEach(el => el.style.display = "none");
-      document.querySelectorAll(".rbac-safety").forEach(el => el.style.display = "");
+      document
+        .querySelectorAll(".rbac-mgr, .rbac-drv, .rbac-fin")
+        .forEach((el) => (el.style.display = "none"));
+      document
+        .querySelectorAll(".rbac-safety")
+        .forEach((el) => (el.style.display = ""));
     } else if (role === "financial_analyst") {
       // Financial analyst manages expenses and reports
-      document.querySelectorAll(".rbac-mgr, .rbac-drv, .rbac-safety").forEach(el => el.style.display = "none");
-      document.querySelectorAll(".rbac-fin").forEach(el => el.style.display = "");
+      document
+        .querySelectorAll(".rbac-mgr, .rbac-drv, .rbac-safety")
+        .forEach((el) => (el.style.display = "none"));
+      document
+        .querySelectorAll(".rbac-fin")
+        .forEach((el) => (el.style.display = ""));
     }
   }
 
   function checkRBACAction(allowedRoles, actionName) {
     if (!currentUser) return false;
     if (currentUser.role === "fleet_manager") return true; // Manager can do everything
-    
+
     if (!allowedRoles.includes(currentUser.role)) {
-      showToast(`Access Denied: Role '${currentUser.role.replace("_", " ")}' does not have permission to ${actionName}.`, "error");
+      showToast(
+        `Access Denied: Role '${currentUser.role.replace("_", " ")}' does not have permission to ${actionName}.`,
+        "error",
+      );
       return false;
     }
     return true;
@@ -136,7 +180,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function showToast(message, type = "success") {
     const toast = document.createElement("div");
     toast.className = `toast ${type}`;
-    
+
     let icon = "check-circle-2";
     if (type === "warning") icon = "alert-triangle";
     if (type === "error") icon = "alert-circle";
@@ -159,7 +203,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ==================== VIEW NAVIGATION ====================
 
-  sidebarNavItems.forEach(item => {
+  sidebarNavItems.forEach((item) => {
     item.addEventListener("click", () => {
       const tab = item.getAttribute("data-tab");
       switchTab(tab);
@@ -167,7 +211,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // KPI card redirects to list views
-  document.querySelectorAll(".kpi-card[data-tab-redirect]").forEach(card => {
+  document.querySelectorAll(".kpi-card[data-tab-redirect]").forEach((card) => {
     card.addEventListener("click", () => {
       const tab = card.getAttribute("data-tab-redirect");
       const filter = card.getAttribute("data-filter-redirect");
@@ -189,9 +233,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function switchTab(tab) {
     activeTab = tab;
-    
+
     // Update Sidebar Navigation state
-    sidebarNavItems.forEach(item => {
+    sidebarNavItems.forEach((item) => {
       if (item.getAttribute("data-tab") === tab) {
         item.classList.add("active");
       } else {
@@ -200,7 +244,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     // Update views visibility
-    viewPanels.forEach(panel => {
+    viewPanels.forEach((panel) => {
       if (panel.id === `${tab}-view`) {
         panel.classList.add("active");
       } else {
@@ -281,7 +325,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const today = new Date();
     const alertItems = [];
 
-    drivers.forEach(d => {
+    drivers.forEach((d) => {
       const expiryDate = new Date(d.license_expiry);
       const timeDiff = expiryDate - today;
       const daysDiff = Math.ceil(timeDiff / (1000 * 3600 * 24));
@@ -291,28 +335,32 @@ document.addEventListener("DOMContentLoaded", () => {
           type: "danger",
           title: `Driver Suspended: ${d.name}`,
           desc: `Driver profile status is set to Suspended. Cannot operate vehicles.`,
-          id: d.id
+          id: d.id,
         });
       } else if (daysDiff < 0) {
         alertItems.push({
           type: "danger",
           title: `EXPIRED License: ${d.name}`,
           desc: `License CDL expired on ${d.license_expiry}. Status: ${d.status}.`,
-          id: d.id
+          id: d.id,
         });
       } else if (daysDiff <= 30) {
         alertItems.push({
           type: "warning",
           title: `License Expiring Soon: ${d.name}`,
           desc: `License CDL category expires in ${daysDiff} days (${d.license_expiry}).`,
-          id: d.id
+          id: d.id,
         });
       }
     });
 
     // Update banner in Driver Registry
     const expiredBanner = document.getElementById("drivers-expired-banner");
-    if (alertItems.some(item => item.type === "danger" || item.type === "warning")) {
+    if (
+      alertItems.some(
+        (item) => item.type === "danger" || item.type === "warning",
+      )
+    ) {
       expiredBanner.style.display = "flex";
     } else {
       expiredBanner.style.display = "none";
@@ -322,8 +370,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (alertItems.length > 0) {
       alertsBadge.style.display = "flex";
       alertsBadge.textContent = alertItems.length;
-      
-      alertsList.innerHTML = alertItems.map(item => `
+
+      alertsList.innerHTML = alertItems
+        .map(
+          (item) => `
         <div class="reminder-item ${item.type === "danger" ? "expired" : ""}">
           <div class="reminder-desc">${item.title}</div>
           <div style="color:var(--text-muted); font-size: 0.7rem; margin-bottom: 4px;">${item.desc}</div>
@@ -331,16 +381,21 @@ document.addEventListener("DOMContentLoaded", () => {
             <i data-lucide="mail" style="width:10px;height:10px;display:inline-block;"></i> Send Email Reminder
           </a>
         </div>
-      `).join("");
+      `,
+        )
+        .join("");
 
       // Add click listeners to simulated email triggers
-      alertsList.querySelectorAll(".send-reminder-email").forEach(link => {
+      alertsList.querySelectorAll(".send-reminder-email").forEach((link) => {
         link.addEventListener("click", (e) => {
           e.preventDefault();
           const driverId = link.getAttribute("data-driver-id");
-          const driver = drivers.find(d => d.id === driverId);
+          const driver = drivers.find((d) => d.id === driverId);
           if (driver) {
-            showToast(`Simulated email alert successfully dispatched to ${driver.name} (${driver.contact}).`, "success");
+            showToast(
+              `Simulated email alert successfully dispatched to ${driver.name} (${driver.contact}).`,
+              "success",
+            );
           }
         });
       });
@@ -354,14 +409,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateDashboardKPIs() {
     const kpis = window.TransitOpsDB.getFleetKPIs();
-    
-    document.getElementById("kpi-active-vehicles").textContent = kpis.activeVehicles;
-    document.getElementById("kpi-available-vehicles").textContent = kpis.availableVehicles;
-    document.getElementById("kpi-in-maintenance").textContent = kpis.inShopVehicles;
+
+    document.getElementById("kpi-active-vehicles").textContent =
+      kpis.activeVehicles;
+    document.getElementById("kpi-available-vehicles").textContent =
+      kpis.availableVehicles;
+    document.getElementById("kpi-in-maintenance").textContent =
+      kpis.inShopVehicles;
     document.getElementById("kpi-active-trips").textContent = kpis.activeTrips;
-    document.getElementById("kpi-pending-trips").textContent = kpis.pendingTrips;
-    document.getElementById("kpi-drivers-on-duty").textContent = kpis.driversOnDuty;
-    document.getElementById("kpi-utilization").textContent = `${kpis.fleetUtilization}%`;
+    document.getElementById("kpi-pending-trips").textContent =
+      kpis.pendingTrips;
+    document.getElementById("kpi-drivers-on-duty").textContent =
+      kpis.driversOnDuty;
+    document.getElementById("kpi-utilization").textContent =
+      `${kpis.fleetUtilization}%`;
   }
 
   function renderDashboardCharts() {
@@ -372,7 +433,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Filter vehicles for chart context
     let filteredVehicles = vehicles;
     if (typeFilter !== "All") {
-      filteredVehicles = filteredVehicles.filter(v => v.type === typeFilter);
+      filteredVehicles = filteredVehicles.filter((v) => v.type === typeFilter);
     }
     // Simple filter by region (based on trips matching Chicago, Detroit, Milwaukee depots)
     // We can mock region matching or filter simply.
@@ -380,27 +441,43 @@ document.addEventListener("DOMContentLoaded", () => {
     if (regionFilter !== "All") {
       const trips = window.TransitOpsDB.getTrips();
       const matchingVehicleIds = new Set(
-        trips.filter(t => t.source.toLowerCase().includes(regionFilter.toLowerCase()))
-             .map(t => t.vehicle_id)
+        trips
+          .filter((t) =>
+            t.source.toLowerCase().includes(regionFilter.toLowerCase()),
+          )
+          .map((t) => t.vehicle_id),
       );
-      filteredVehicles = filteredVehicles.filter(v => matchingVehicleIds.has(v.id));
+      filteredVehicles = filteredVehicles.filter((v) =>
+        matchingVehicleIds.has(v.id),
+      );
     }
 
     // Chart Data calculations
-    const vehicleNames = filteredVehicles.map(v => v.id);
-    const costs = filteredVehicles.map(v => window.TransitOpsDB.getVehicleTotalCost(v.id));
-    const revenues = filteredVehicles.map(v => {
-      const trips = window.TransitOpsDB.getTrips().filter(t => t.vehicle_id === v.id && t.status === "Completed");
+    const vehicleNames = filteredVehicles.map((v) => v.id);
+    const costs = filteredVehicles.map((v) =>
+      window.TransitOpsDB.getVehicleTotalCost(v.id),
+    );
+    const revenues = filteredVehicles.map((v) => {
+      const trips = window.TransitOpsDB.getTrips().filter(
+        (t) => t.vehicle_id === v.id && t.status === "Completed",
+      );
       return trips.reduce((sum, t) => sum + (t.revenue || 0), 0);
     });
 
-    const statusCounts = { Available: 0, "On Trip": 0, "In Shop": 0, Retired: 0 };
-    filteredVehicles.forEach(v => {
+    const statusCounts = {
+      Available: 0,
+      "On Trip": 0,
+      "In Shop": 0,
+      Retired: 0,
+    };
+    filteredVehicles.forEach((v) => {
       if (statusCounts[v.status] !== undefined) statusCounts[v.status]++;
     });
 
     const isDark = currentTheme === "dark";
-    const gridColor = isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.08)";
+    const gridColor = isDark
+      ? "rgba(255, 255, 255, 0.08)"
+      : "rgba(0, 0, 0, 0.08)";
     const textColor = isDark ? "#94a3b8" : "#64748b";
 
     // Chart 1: Costs vs Revenue Bar Chart
@@ -416,34 +493,34 @@ document.addEventListener("DOMContentLoaded", () => {
             data: costs,
             backgroundColor: "rgba(239, 68, 68, 0.6)",
             borderColor: "#ef4444",
-            borderWidth: 1
+            borderWidth: 1,
           },
           {
             label: "Total Revenue ($)",
             data: revenues,
             backgroundColor: "rgba(16, 185, 129, 0.6)",
             borderColor: "#10b981",
-            borderWidth: 1
-          }
-        ]
+            borderWidth: 1,
+          },
+        ],
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          legend: { labels: { color: textColor, font: { family: "Outfit" } } }
+          legend: { labels: { color: textColor, font: { family: "Outfit" } } },
         },
         scales: {
           x: {
             grid: { color: gridColor },
-            ticks: { color: textColor, font: { family: "Outfit" } }
+            ticks: { color: textColor, font: { family: "Outfit" } },
           },
           y: {
             grid: { color: gridColor },
-            ticks: { color: textColor, font: { family: "Outfit" } }
-          }
-        }
-      }
+            ticks: { color: textColor, font: { family: "Outfit" } },
+          },
+        },
+      },
     });
 
     // Chart 2: Fleet Status Mix Doughnut
@@ -453,17 +530,19 @@ document.addEventListener("DOMContentLoaded", () => {
       type: "doughnut",
       data: {
         labels: Object.keys(statusCounts),
-        datasets: [{
-          data: Object.values(statusCounts),
-          backgroundColor: [
-            "rgba(16, 185, 129, 0.7)", // Available
-            "rgba(245, 158, 11, 0.7)",  // On Trip
-            "rgba(99, 102, 241, 0.7)",  // In Shop
-            "rgba(239, 68, 68, 0.7)"    // Retired
-          ],
-          borderColor: isDark ? "#0f172a" : "#ffffff",
-          borderWidth: 2
-        }]
+        datasets: [
+          {
+            data: Object.values(statusCounts),
+            backgroundColor: [
+              "rgba(16, 185, 129, 0.7)", // Available
+              "rgba(245, 158, 11, 0.7)", // On Trip
+              "rgba(99, 102, 241, 0.7)", // In Shop
+              "rgba(239, 68, 68, 0.7)", // Retired
+            ],
+            borderColor: isDark ? "#0f172a" : "#ffffff",
+            borderWidth: 2,
+          },
+        ],
       },
       options: {
         responsive: true,
@@ -471,16 +550,20 @@ document.addEventListener("DOMContentLoaded", () => {
         plugins: {
           legend: {
             position: "right",
-            labels: { color: textColor, font: { family: "Outfit" } }
-          }
-        }
-      }
+            labels: { color: textColor, font: { family: "Outfit" } },
+          },
+        },
+      },
     });
   }
 
   // Dashboard Filters change re-renders charts
-  document.getElementById("dash-filter-type").addEventListener("change", renderDashboardCharts);
-  document.getElementById("dash-filter-region").addEventListener("change", renderDashboardCharts);
+  document
+    .getElementById("dash-filter-type")
+    .addEventListener("change", renderDashboardCharts);
+  document
+    .getElementById("dash-filter-region")
+    .addEventListener("change", renderDashboardCharts);
 
   // ==================== VEHICLE REGISTRY RENDERS & CRUD ====================
 
@@ -498,17 +581,20 @@ document.addEventListener("DOMContentLoaded", () => {
     const typeVal = vehicleFilterType.value;
     const statusVal = vehicleFilterStatus.value;
 
-    let filtered = vehicles.filter(v => {
-      const matchSearch = v.id.toLowerCase().includes(searchVal) || v.name.toLowerCase().includes(searchVal);
+    let filtered = vehicles.filter((v) => {
+      const matchSearch =
+        v.id.toLowerCase().includes(searchVal) ||
+        v.name.toLowerCase().includes(searchVal);
       const matchType = typeVal === "All" || v.type === typeVal;
       const matchStatus = statusVal === "All" || v.status === statusVal;
       return matchSearch && matchType && matchStatus;
     });
 
-    vehicleTableBody.innerHTML = filtered.map(v => {
-      const opCost = window.TransitOpsDB.getVehicleTotalCost(v.id);
-      const docsCount = v.documents ? v.documents.length : 0;
-      return `
+    vehicleTableBody.innerHTML = filtered
+      .map((v) => {
+        const opCost = window.TransitOpsDB.getVehicleTotalCost(v.id);
+        const docsCount = v.documents ? v.documents.length : 0;
+        return `
         <tr>
           <td style="font-family: var(--font-mono); font-weight: 600; color: var(--color-primary);">${v.id}</td>
           <td>${v.name}</td>
@@ -529,7 +615,8 @@ document.addEventListener("DOMContentLoaded", () => {
           </td>
         </tr>
       `;
-    }).join("");
+      })
+      .join("");
 
     if (filtered.length === 0) {
       vehicleTableBody.innerHTML = `<tr><td colspan="9" style="text-align:center; color:var(--text-muted);">No vehicles match active search/filters.</td></tr>`;
@@ -538,13 +625,14 @@ document.addEventListener("DOMContentLoaded", () => {
     lucide.createIcons();
 
     // Hook listeners
-    vehicleTableBody.querySelectorAll(".edit-vehicle-btn").forEach(btn => {
+    vehicleTableBody.querySelectorAll(".edit-vehicle-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (!checkRBACAction(["fleet_manager"], "modify vehicles")) return;
         const vId = btn.getAttribute("data-id");
-        const vehicle = vehicles.find(v => v.id === vId);
+        const vehicle = vehicles.find((v) => v.id === vId);
         if (vehicle) {
-          document.getElementById("vehicle-modal-title").textContent = "Edit Vehicle";
+          document.getElementById("vehicle-modal-title").textContent =
+            "Edit Vehicle";
           document.getElementById("vehicle-edit-mode").value = "true";
           document.getElementById("veh-id").value = vehicle.id;
           document.getElementById("veh-id").disabled = true; // reg id cannot be updated
@@ -559,14 +647,14 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     });
 
-    vehicleTableBody.querySelectorAll(".docs-vehicle-btn").forEach(btn => {
+    vehicleTableBody.querySelectorAll(".docs-vehicle-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const vId = btn.getAttribute("data-id");
         openDocumentManager("vehicle", vId);
       });
     });
 
-    vehicleTableBody.querySelectorAll(".delete-vehicle-btn").forEach(btn => {
+    vehicleTableBody.querySelectorAll(".delete-vehicle-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (!checkRBACAction(["fleet_manager"], "delete vehicles")) return;
         const vId = btn.getAttribute("data-id");
@@ -598,8 +686,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   vehicleForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    const isEdit = document.getElementById("vehicle-edit-mode").value === "true";
-    
+    const isEdit =
+      document.getElementById("vehicle-edit-mode").value === "true";
+
     const id = document.getElementById("veh-id").value;
     const name = document.getElementById("veh-name").value;
     const type = document.getElementById("veh-type").value;
@@ -610,11 +699,29 @@ document.addEventListener("DOMContentLoaded", () => {
 
     try {
       if (isEdit) {
-        window.TransitOpsDB.updateVehicle(id, { name, type, max_load, odometer, acquisition_cost, status });
+        window.TransitOpsDB.updateVehicle(id, {
+          name,
+          type,
+          max_load,
+          odometer,
+          acquisition_cost,
+          status,
+        });
         showToast(`Vehicle ${id} updated successfully.`, "success");
       } else {
-        window.TransitOpsDB.addVehicle({ id, name, type, max_load, odometer, acquisition_cost, status });
-        showToast(`Vehicle ${id.toUpperCase()} registered successfully.`, "success");
+        window.TransitOpsDB.addVehicle({
+          id,
+          name,
+          type,
+          max_load,
+          odometer,
+          acquisition_cost,
+          status,
+        });
+        showToast(
+          `Vehicle ${id.toUpperCase()} registered successfully.`,
+          "success",
+        );
       }
       closeModal("vehicle-modal");
       renderVehiclesTable();
@@ -636,10 +743,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const drivers = window.TransitOpsDB.getDrivers();
     const searchVal = driverSearch.value.toLowerCase();
     const statusVal = driverFilterStatus.value;
-    const today = new Date().toISOString().split('T')[0];
+    const today = new Date().toISOString().split("T")[0];
 
-    let filtered = drivers.filter(d => {
-      const matchSearch = d.name.toLowerCase().includes(searchVal) || d.id.toLowerCase().includes(searchVal);
+    let filtered = drivers.filter((d) => {
+      const matchSearch =
+        d.name.toLowerCase().includes(searchVal) ||
+        d.id.toLowerCase().includes(searchVal);
       // Status mapping shortcut: On Duty means Available or On Trip
       let matchStatus = statusVal === "All";
       if (statusVal === "On Duty") {
@@ -650,16 +759,17 @@ document.addEventListener("DOMContentLoaded", () => {
       return matchSearch && matchStatus;
     });
 
-    driverTableBody.innerHTML = filtered.map(d => {
-      const isExpired = d.license_expiry < today;
-      const docsCount = d.documents ? d.documents.length : 0;
-      
-      let expiryHtml = `<span style="font-family:var(--font-mono);">${d.license_expiry}</span>`;
-      if (isExpired) {
-        expiryHtml = `<span style="font-family:var(--font-mono); color: var(--color-error); font-weight:700;">${d.license_expiry} (EXPIRED)</span>`;
-      }
-      
-      return `
+    driverTableBody.innerHTML = filtered
+      .map((d) => {
+        const isExpired = d.license_expiry < today;
+        const docsCount = d.documents ? d.documents.length : 0;
+
+        let expiryHtml = `<span style="font-family:var(--font-mono);">${d.license_expiry}</span>`;
+        if (isExpired) {
+          expiryHtml = `<span style="font-family:var(--font-mono); color: var(--color-error); font-weight:700;">${d.license_expiry} (EXPIRED)</span>`;
+        }
+
+        return `
         <tr>
           <td style="font-family: var(--font-mono); font-weight: 600;">${d.id}</td>
           <td>
@@ -671,7 +781,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <td>
             <div style="display:flex; align-items:center; gap:8px;">
               <div style="flex:1; background:rgba(255,255,255,0.05); height:6px; border-radius:3px; max-width:80px;">
-                <div style="width: ${d.safety_score}%; background: ${d.safety_score >= 85 ? 'var(--color-success)' : d.safety_score >= 70 ? 'var(--color-warning)' : 'var(--color-error)'}; height:100%; border-radius:3px;"></div>
+                <div style="width: ${d.safety_score}%; background: ${d.safety_score >= 85 ? "var(--color-success)" : d.safety_score >= 70 ? "var(--color-warning)" : "var(--color-error)"}; height:100%; border-radius:3px;"></div>
               </div>
               <span style="font-weight:600; font-size:0.8rem; font-family:var(--font-mono);">${d.safety_score}</span>
             </div>
@@ -688,7 +798,8 @@ document.addEventListener("DOMContentLoaded", () => {
           </td>
         </tr>
       `;
-    }).join("");
+      })
+      .join("");
 
     if (filtered.length === 0) {
       driverTableBody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--text-muted);">No drivers match search/filters.</td></tr>`;
@@ -697,18 +808,26 @@ document.addEventListener("DOMContentLoaded", () => {
     lucide.createIcons();
 
     // Hook listeners
-    driverTableBody.querySelectorAll(".edit-driver-btn").forEach(btn => {
+    driverTableBody.querySelectorAll(".edit-driver-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (!checkRBACAction(["fleet_manager", "safety_officer"], "modify drivers")) return;
+        if (
+          !checkRBACAction(
+            ["fleet_manager", "safety_officer"],
+            "modify drivers",
+          )
+        )
+          return;
         const dId = btn.getAttribute("data-id");
-        const driver = drivers.find(d => d.id === dId);
+        const driver = drivers.find((d) => d.id === dId);
         if (driver) {
-          document.getElementById("driver-modal-title").textContent = "Edit Driver";
+          document.getElementById("driver-modal-title").textContent =
+            "Edit Driver";
           document.getElementById("driver-edit-mode").value = "true";
           document.getElementById("drv-id").value = driver.id;
           document.getElementById("drv-id").disabled = true; // License number cannot be changed
           document.getElementById("drv-name").value = driver.name;
-          document.getElementById("drv-category").value = driver.license_category;
+          document.getElementById("drv-category").value =
+            driver.license_category;
           document.getElementById("drv-expiry").value = driver.license_expiry;
           document.getElementById("drv-contact").value = driver.contact;
           document.getElementById("drv-safety").value = driver.safety_score;
@@ -718,16 +837,22 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     });
 
-    driverTableBody.querySelectorAll(".docs-driver-btn").forEach(btn => {
+    driverTableBody.querySelectorAll(".docs-driver-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const dId = btn.getAttribute("data-id");
         openDocumentManager("driver", dId);
       });
     });
 
-    driverTableBody.querySelectorAll(".delete-driver-btn").forEach(btn => {
+    driverTableBody.querySelectorAll(".delete-driver-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (!checkRBACAction(["fleet_manager", "safety_officer"], "delete drivers")) return;
+        if (
+          !checkRBACAction(
+            ["fleet_manager", "safety_officer"],
+            "delete drivers",
+          )
+        )
+          return;
         const dId = btn.getAttribute("data-id");
         if (confirm(`Are you sure you want to delete driver ${dId}?`)) {
           try {
@@ -747,7 +872,10 @@ document.addEventListener("DOMContentLoaded", () => {
   driverFilterStatus.addEventListener("change", renderDriversTable);
 
   btnAddDriver.addEventListener("click", () => {
-    if (!checkRBACAction(["fleet_manager", "safety_officer"], "register drivers")) return;
+    if (
+      !checkRBACAction(["fleet_manager", "safety_officer"], "register drivers")
+    )
+      return;
     document.getElementById("driver-modal-title").textContent = "Add Driver";
     document.getElementById("driver-edit-mode").value = "false";
     document.getElementById("driver-form").reset();
@@ -758,7 +886,7 @@ document.addEventListener("DOMContentLoaded", () => {
   driverForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const isEdit = document.getElementById("driver-edit-mode").value === "true";
-    
+
     const id = document.getElementById("drv-id").value;
     const name = document.getElementById("drv-name").value;
     const license_category = document.getElementById("drv-category").value;
@@ -769,10 +897,25 @@ document.addEventListener("DOMContentLoaded", () => {
 
     try {
       if (isEdit) {
-        window.TransitOpsDB.updateDriver(id, { name, license_category, license_expiry, contact, safety_score, status });
+        window.TransitOpsDB.updateDriver(id, {
+          name,
+          license_category,
+          license_expiry,
+          contact,
+          safety_score,
+          status,
+        });
         showToast(`Driver ${name} updated successfully.`, "success");
       } else {
-        window.TransitOpsDB.addDriver({ id, name, license_category, license_expiry, contact, safety_score, status });
+        window.TransitOpsDB.addDriver({
+          id,
+          name,
+          license_category,
+          license_expiry,
+          contact,
+          safety_score,
+          status,
+        });
         showToast(`Driver ${name} registered successfully.`, "success");
       }
       closeModal("driver-modal");
@@ -802,37 +945,44 @@ document.addEventListener("DOMContentLoaded", () => {
     const vehicles = window.TransitOpsDB.getVehicles();
     const drivers = window.TransitOpsDB.getDrivers();
 
-    let filtered = trips.filter(t => {
-      const matchSearch = t.source.toLowerCase().includes(searchVal) || t.destination.toLowerCase().includes(searchVal);
+    let filtered = trips.filter((t) => {
+      const matchSearch =
+        t.source.toLowerCase().includes(searchVal) ||
+        t.destination.toLowerCase().includes(searchVal);
       const matchStatus = statusVal === "All" || t.status === statusVal;
       return matchSearch && matchStatus;
     });
 
-    tripTableBody.innerHTML = filtered.map(t => {
-      const vehicle = vehicles.find(v => v.id === t.vehicle_id);
-      const driver = drivers.find(d => d.id === t.driver_id);
+    tripTableBody.innerHTML = filtered
+      .map((t) => {
+        const vehicle = vehicles.find((v) => v.id === t.vehicle_id);
+        const driver = drivers.find((d) => d.id === t.driver_id);
 
-      const vehicleName = vehicle ? `${vehicle.id} (${vehicle.name})` : t.vehicle_id;
-      const driverName = driver ? driver.name : t.driver_id;
-      const datesStr = t.start_date ? `${t.start_date} ${t.end_date ? '→ ' + t.end_date : '(Active)'}` : 'Not Started';
-      
-      // Control buttons based on trip status
-      let actionsHtml = "";
-      if (t.status === "Draft") {
-        actionsHtml = `
+        const vehicleName = vehicle
+          ? `${vehicle.id} (${vehicle.name})`
+          : t.vehicle_id;
+        const driverName = driver ? driver.name : t.driver_id;
+        const datesStr = t.start_date
+          ? `${t.start_date} ${t.end_date ? "→ " + t.end_date : "(Active)"}`
+          : "Not Started";
+
+        // Control buttons based on trip status
+        let actionsHtml = "";
+        if (t.status === "Draft") {
+          actionsHtml = `
           <button class="btn btn-primary btn-sm dispatch-trip-btn rbac-drv rbac-mgr" data-id="${t.id}"><i data-lucide="navigation"></i> Dispatch</button>
           <button class="btn btn-danger btn-sm cancel-trip-btn rbac-drv rbac-mgr" data-id="${t.id}"><i data-lucide="x-circle"></i> Cancel</button>
         `;
-      } else if (t.status === "Dispatched") {
-        actionsHtml = `
+        } else if (t.status === "Dispatched") {
+          actionsHtml = `
           <button class="btn btn-success btn-sm complete-trip-btn rbac-drv rbac-mgr" data-id="${t.id}"><i data-lucide="check"></i> Complete</button>
           <button class="btn btn-danger btn-sm cancel-trip-btn rbac-drv rbac-mgr" data-id="${t.id}"><i data-lucide="x-circle"></i> Cancel</button>
         `;
-      } else {
-        actionsHtml = `<span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">No Actions Available</span>`;
-      }
+        } else {
+          actionsHtml = `<span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">No Actions Available</span>`;
+        }
 
-      return `
+        return `
         <tr>
           <td style="font-family: var(--font-mono); font-weight: 600; font-size: 0.8rem;">${t.id}</td>
           <td>
@@ -855,7 +1005,8 @@ document.addEventListener("DOMContentLoaded", () => {
           </td>
         </tr>
       `;
-    }).join("");
+      })
+      .join("");
 
     if (filtered.length === 0) {
       tripTableBody.innerHTML = `<tr><td colspan="10" style="text-align:center; color:var(--text-muted);">No trips logged.</td></tr>`;
@@ -864,13 +1015,17 @@ document.addEventListener("DOMContentLoaded", () => {
     lucide.createIcons();
 
     // Hook listeners
-    tripTableBody.querySelectorAll(".dispatch-trip-btn").forEach(btn => {
+    tripTableBody.querySelectorAll(".dispatch-trip-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (!checkRBACAction(["fleet_manager", "driver"], "dispatch trips")) return;
+        if (!checkRBACAction(["fleet_manager", "driver"], "dispatch trips"))
+          return;
         const tripId = btn.getAttribute("data-id");
         try {
           window.TransitOpsDB.dispatchTrip(tripId);
-          showToast(`Trip ${tripId} has been successfully dispatched! Vehicle and Driver statuses updated to On Trip.`, "success");
+          showToast(
+            `Trip ${tripId} has been successfully dispatched! Vehicle and Driver statuses updated to On Trip.`,
+            "success",
+          );
           renderTripsTable();
         } catch (err) {
           showToast(err.message, "error");
@@ -878,14 +1033,18 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     });
 
-    tripTableBody.querySelectorAll(".cancel-trip-btn").forEach(btn => {
+    tripTableBody.querySelectorAll(".cancel-trip-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (!checkRBACAction(["fleet_manager", "driver"], "cancel trips")) return;
+        if (!checkRBACAction(["fleet_manager", "driver"], "cancel trips"))
+          return;
         const tripId = btn.getAttribute("data-id");
         if (confirm(`Are you sure you want to cancel Trip ${tripId}?`)) {
           try {
             window.TransitOpsDB.cancelTrip(tripId);
-            showToast(`Trip ${tripId} cancelled. Vehicle & Driver status restored.`, "warning");
+            showToast(
+              `Trip ${tripId} cancelled. Vehicle & Driver status restored.`,
+              "warning",
+            );
             renderTripsTable();
           } catch (err) {
             showToast(err.message, "error");
@@ -894,19 +1053,24 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     });
 
-    tripTableBody.querySelectorAll(".complete-trip-btn").forEach(btn => {
+    tripTableBody.querySelectorAll(".complete-trip-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (!checkRBACAction(["fleet_manager", "driver"], "complete trips")) return;
+        if (!checkRBACAction(["fleet_manager", "driver"], "complete trips"))
+          return;
         const tripId = btn.getAttribute("data-id");
-        const trip = trips.find(t => t.id === tripId);
-        const vehicle = vehicles.find(v => v.id === trip.vehicle_id);
+        const trip = trips.find((t) => t.id === tripId);
+        const vehicle = vehicles.find((v) => v.id === trip.vehicle_id);
 
         if (trip && vehicle) {
           document.getElementById("complete-trip-id").value = tripId;
-          document.getElementById("complete-odo").value = vehicle.odometer + trip.planned_distance; // Suggestion
+          document.getElementById("complete-odo").value =
+            vehicle.odometer + trip.planned_distance; // Suggestion
           document.getElementById("complete-odo").min = vehicle.odometer + 1;
-          document.getElementById("complete-odo").placeholder = `Current: ${vehicle.odometer} km`;
-          document.getElementById("complete-fuel").value = Math.round(trip.planned_distance * 0.18); // Estimation
+          document.getElementById("complete-odo").placeholder =
+            `Current: ${vehicle.odometer} km`;
+          document.getElementById("complete-fuel").value = Math.round(
+            trip.planned_distance * 0.18,
+          ); // Estimation
           openModal("complete-trip-modal");
         }
       });
@@ -919,24 +1083,38 @@ document.addEventListener("DOMContentLoaded", () => {
   // Populate Add Trip Dropdowns on modal open
   btnAddTrip.addEventListener("click", () => {
     if (!checkRBACAction(["fleet_manager", "driver"], "create trips")) return;
-    
+
     const vehicles = window.TransitOpsDB.getVehicles();
     const drivers = window.TransitOpsDB.getDrivers();
-    const today = new Date().toISOString().split('T')[0];
+    const today = new Date().toISOString().split("T")[0];
 
     // Filter available vehicles (Not retired, not In Shop, not On Trip)
-    const availVehicles = vehicles.filter(v => v.status === "Available");
+    const availVehicles = vehicles.filter((v) => v.status === "Available");
     // Filter compliant drivers (Not suspended, not expired, not On Trip)
-    const availDrivers = drivers.filter(d => d.status === "Available" && d.license_expiry >= today);
+    const availDrivers = drivers.filter(
+      (d) => d.status === "Available" && d.license_expiry >= today,
+    );
 
     const vehicleSelect = document.getElementById("trip-vehicle");
     const driverSelect = document.getElementById("trip-driver");
 
-    vehicleSelect.innerHTML = availVehicles.map(v => `<option value="${v.id}">${v.id} - ${v.name} (Max Cap: ${v.max_load}kg)</option>`).join("");
-    if (availVehicles.length === 0) vehicleSelect.innerHTML = `<option value="">No vehicles available</option>`;
+    vehicleSelect.innerHTML = availVehicles
+      .map(
+        (v) =>
+          `<option value="${v.id}">${v.id} - ${v.name} (Max Cap: ${v.max_load}kg)</option>`,
+      )
+      .join("");
+    if (availVehicles.length === 0)
+      vehicleSelect.innerHTML = `<option value="">No vehicles available</option>`;
 
-    driverSelect.innerHTML = availDrivers.map(d => `<option value="${d.id}">${d.name} (${d.license_category}, Safety: ${d.safety_score})</option>`).join("");
-    if (availDrivers.length === 0) driverSelect.innerHTML = `<option value="">No compliant drivers available</option>`;
+    driverSelect.innerHTML = availDrivers
+      .map(
+        (d) =>
+          `<option value="${d.id}">${d.name} (${d.license_category}, Safety: ${d.safety_score})</option>`,
+      )
+      .join("");
+    if (availDrivers.length === 0)
+      driverSelect.innerHTML = `<option value="">No compliant drivers available</option>`;
 
     document.getElementById("trip-form").reset();
     openModal("trip-modal");
@@ -953,12 +1131,23 @@ document.addEventListener("DOMContentLoaded", () => {
     const revenue = document.getElementById("trip-rev").value;
 
     if (!vehicle_id || !driver_id) {
-      showToast("Cannot create trip. Available vehicle and driver must be selected.", "error");
+      showToast(
+        "Cannot create trip. Available vehicle and driver must be selected.",
+        "error",
+      );
       return;
     }
 
     try {
-      window.TransitOpsDB.addTrip({ source, destination, vehicle_id, driver_id, cargo_weight, planned_distance, revenue });
+      window.TransitOpsDB.addTrip({
+        source,
+        destination,
+        vehicle_id,
+        driver_id,
+        cargo_weight,
+        planned_distance,
+        revenue,
+      });
       showToast("Trip draft created successfully.", "success");
       closeModal("trip-modal");
       renderTripsTable();
@@ -975,7 +1164,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     try {
       window.TransitOpsDB.completeTrip(id, odo, fuel);
-      showToast(`Trip ${id} completed. Vehicle & driver status set to Available. Fuel expense auto-logged.`, "success");
+      showToast(
+        `Trip ${id} completed. Vehicle & driver status set to Available. Fuel expense auto-logged.`,
+        "success",
+      );
       closeModal("complete-trip-modal");
       renderTripsTable();
     } catch (err) {
@@ -985,7 +1177,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ==================== MAINTENANCE LOGS RENDERS ====================
 
-  const maintenanceTableBody = document.getElementById("maintenance-table-body");
+  const maintenanceTableBody = document.getElementById(
+    "maintenance-table-body",
+  );
   const maintenanceSearch = document.getElementById("maintenance-search");
   const maintenanceForm = document.getElementById("maintenance-form");
   const maintenanceModal = document.getElementById("maintenance-modal");
@@ -994,20 +1188,24 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderMaintenanceTable() {
     const logs = window.TransitOpsDB.getMaintenanceLogs();
     const searchVal = maintenanceSearch.value.toLowerCase();
-    
-    let filtered = logs.filter(l => {
-      return l.vehicle_id.toLowerCase().includes(searchVal) || l.description.toLowerCase().includes(searchVal);
+
+    let filtered = logs.filter((l) => {
+      return (
+        l.vehicle_id.toLowerCase().includes(searchVal) ||
+        l.description.toLowerCase().includes(searchVal)
+      );
     });
 
-    maintenanceTableBody.innerHTML = filtered.map(l => {
-      let actionHtml = "";
-      if (l.status === "Open") {
-        actionHtml = `<button class="btn btn-success btn-sm close-maintenance-btn rbac-mgr" data-id="${l.id}"><i data-lucide="check"></i> Close Service</button>`;
-      } else {
-        actionHtml = `<span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">Closed & Logged</span>`;
-      }
+    maintenanceTableBody.innerHTML = filtered
+      .map((l) => {
+        let actionHtml = "";
+        if (l.status === "Open") {
+          actionHtml = `<button class="btn btn-success btn-sm close-maintenance-btn rbac-mgr" data-id="${l.id}"><i data-lucide="check"></i> Close Service</button>`;
+        } else {
+          actionHtml = `<span style="font-size:0.75rem; color:var(--text-muted); font-style:italic;">Closed & Logged</span>`;
+        }
 
-      return `
+        return `
         <tr>
           <td style="font-family: var(--font-mono); font-weight:600; font-size:0.8rem;">${l.id}</td>
           <td style="font-family: var(--font-mono); font-weight:600; color:var(--color-primary);">${l.vehicle_id}</td>
@@ -1022,7 +1220,8 @@ document.addEventListener("DOMContentLoaded", () => {
           </td>
         </tr>
       `;
-    }).join("");
+      })
+      .join("");
 
     if (filtered.length === 0) {
       maintenanceTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">No maintenance logs found.</td></tr>`;
@@ -1031,36 +1230,51 @@ document.addEventListener("DOMContentLoaded", () => {
     lucide.createIcons();
 
     // Hook listeners
-    maintenanceTableBody.querySelectorAll(".close-maintenance-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        if (!checkRBACAction(["fleet_manager"], "manage maintenance")) return;
-        const mId = btn.getAttribute("data-id");
-        try {
-          window.TransitOpsDB.closeMaintenanceLog(mId);
-          showToast(`Maintenance log ${mId} closed. Vehicle status restored to Available.`, "success");
-          renderMaintenanceTable();
-        } catch (err) {
-          showToast(err.message, "error");
-        }
+    maintenanceTableBody
+      .querySelectorAll(".close-maintenance-btn")
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (!checkRBACAction(["fleet_manager"], "manage maintenance")) return;
+          const mId = btn.getAttribute("data-id");
+          try {
+            window.TransitOpsDB.closeMaintenanceLog(mId);
+            showToast(
+              `Maintenance log ${mId} closed. Vehicle status restored to Available.`,
+              "success",
+            );
+            renderMaintenanceTable();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
       });
-    });
   }
 
   maintenanceSearch.addEventListener("input", renderMaintenanceTable);
 
   btnAddMaintenance.addEventListener("click", () => {
     if (!checkRBACAction(["fleet_manager"], "log maintenance")) return;
-    
+
     // Populate vehicles dropdown (exclude Retired and On Trip)
     const vehicles = window.TransitOpsDB.getVehicles();
-    const fitVehicles = vehicles.filter(v => v.status !== "Retired" && v.status !== "On Trip");
+    const fitVehicles = vehicles.filter(
+      (v) => v.status !== "Retired" && v.status !== "On Trip",
+    );
     const mntVehicleSelect = document.getElementById("mnt-vehicle");
 
-    mntVehicleSelect.innerHTML = fitVehicles.map(v => `<option value="${v.id}">${v.id} - ${v.name} (Odo: ${v.odometer}km)</option>`).join("");
-    if (fitVehicles.length === 0) mntVehicleSelect.innerHTML = `<option value="">No valid vehicles found</option>`;
+    mntVehicleSelect.innerHTML = fitVehicles
+      .map(
+        (v) =>
+          `<option value="${v.id}">${v.id} - ${v.name} (Odo: ${v.odometer}km)</option>`,
+      )
+      .join("");
+    if (fitVehicles.length === 0)
+      mntVehicleSelect.innerHTML = `<option value="">No valid vehicles found</option>`;
 
     document.getElementById("maintenance-form").reset();
-    document.getElementById("mnt-date").value = new Date().toISOString().split('T')[0];
+    document.getElementById("mnt-date").value = new Date()
+      .toISOString()
+      .split("T")[0];
     openModal("maintenance-modal");
   });
 
@@ -1077,8 +1291,16 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     try {
-      window.TransitOpsDB.addMaintenanceLog({ vehicle_id, description, cost, date });
-      showToast(`Maintenance logged successfully. Vehicle ${vehicle_id} set to In Shop.`, "success");
+      window.TransitOpsDB.addMaintenanceLog({
+        vehicle_id,
+        description,
+        cost,
+        date,
+      });
+      showToast(
+        `Maintenance logged successfully. Vehicle ${vehicle_id} set to In Shop.`,
+        "success",
+      );
       closeModal("maintenance-modal");
       renderMaintenanceTable();
     } catch (err) {
@@ -1111,21 +1333,24 @@ document.addEventListener("DOMContentLoaded", () => {
     const searchVal = expenseSearch.value.toLowerCase();
     const typeVal = expenseFilterType.value;
 
-    let filtered = expenses.filter(e => {
-      const matchSearch = e.vehicle_id.toLowerCase().includes(searchVal) || e.notes.toLowerCase().includes(searchVal);
+    let filtered = expenses.filter((e) => {
+      const matchSearch =
+        e.vehicle_id.toLowerCase().includes(searchVal) ||
+        e.notes.toLowerCase().includes(searchVal);
       const matchType = typeVal === "All" || e.type === typeVal;
       return matchSearch && matchType;
     });
 
-    expensesTableBody.innerHTML = filtered.map(e => {
-      return `
+    expensesTableBody.innerHTML = filtered
+      .map((e) => {
+        return `
         <tr>
           <td style="font-family: var(--font-mono); font-size: 0.8rem;">${e.id}</td>
           <td style="font-family: var(--font-mono); font-weight:600; color:var(--color-primary);">${e.vehicle_id}</td>
           <td style="font-family: var(--font-mono); font-size: 0.8rem;">${e.trip_id || '<span style="color:var(--text-muted)">N/A</span>'}</td>
           <td><span class="status-badge ${e.type.toLowerCase()}">${e.type}</span></td>
           <td style="font-family: var(--font-mono); font-weight:600;">$${e.amount.toLocaleString()}</td>
-          <td>${e.liters > 0 ? e.liters + ' L' : '<span style="color:var(--text-muted)">-</span>'}</td>
+          <td>${e.liters > 0 ? e.liters + " L" : '<span style="color:var(--text-muted)">-</span>'}</td>
           <td>${e.date}</td>
           <td style="font-size:0.85rem; color:var(--text-muted);">${e.notes}</td>
           <td>
@@ -1133,7 +1358,8 @@ document.addEventListener("DOMContentLoaded", () => {
           </td>
         </tr>
       `;
-    }).join("");
+      })
+      .join("");
 
     if (filtered.length === 0) {
       expensesTableBody.innerHTML = `<tr><td colspan="9" style="text-align:center; color:var(--text-muted);">No expenses recorded.</td></tr>`;
@@ -1142,9 +1368,15 @@ document.addEventListener("DOMContentLoaded", () => {
     lucide.createIcons();
 
     // Hook listeners
-    expensesTableBody.querySelectorAll(".delete-expense-btn").forEach(btn => {
+    expensesTableBody.querySelectorAll(".delete-expense-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (!checkRBACAction(["fleet_manager", "financial_analyst"], "delete expenses")) return;
+        if (
+          !checkRBACAction(
+            ["fleet_manager", "financial_analyst"],
+            "delete expenses",
+          )
+        )
+          return;
         const eId = btn.getAttribute("data-id");
         if (confirm(`Delete expense record ${eId}?`)) {
           window.TransitOpsDB.deleteFuelExpense(eId);
@@ -1159,7 +1391,13 @@ document.addEventListener("DOMContentLoaded", () => {
   expenseFilterType.addEventListener("change", renderExpensesTable);
 
   btnAddExpense.addEventListener("click", () => {
-    if (!checkRBACAction(["fleet_manager", "financial_analyst"], "record expenses")) return;
+    if (
+      !checkRBACAction(
+        ["fleet_manager", "financial_analyst"],
+        "record expenses",
+      )
+    )
+      return;
 
     const vehicles = window.TransitOpsDB.getVehicles();
     const trips = window.TransitOpsDB.getTrips();
@@ -1167,13 +1405,23 @@ document.addEventListener("DOMContentLoaded", () => {
     const expVeh = document.getElementById("exp-vehicle");
     const expTrip = document.getElementById("exp-trip");
 
-    expVeh.innerHTML = vehicles.map(v => `<option value="${v.id}">${v.id} - ${v.name}</option>`).join("");
-    expTrip.innerHTML = '<option value="">Not linked to trip</option>' + 
-      trips.filter(t => t.status === "Dispatched" || t.status === "Completed")
-           .map(t => `<option value="${t.id}">${t.id} - ${t.source} to ${t.destination}</option>`).join("");
+    expVeh.innerHTML = vehicles
+      .map((v) => `<option value="${v.id}">${v.id} - ${v.name}</option>`)
+      .join("");
+    expTrip.innerHTML =
+      '<option value="">Not linked to trip</option>' +
+      trips
+        .filter((t) => t.status === "Dispatched" || t.status === "Completed")
+        .map(
+          (t) =>
+            `<option value="${t.id}">${t.id} - ${t.source} to ${t.destination}</option>`,
+        )
+        .join("");
 
     document.getElementById("expense-form").reset();
-    document.getElementById("exp-date").value = new Date().toISOString().split('T')[0];
+    document.getElementById("exp-date").value = new Date()
+      .toISOString()
+      .split("T")[0];
     expLitersGroup.style.display = "flex"; // Default is fuel category
     openModal("expense-modal");
   });
@@ -1189,7 +1437,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const notes = document.getElementById("exp-notes").value;
 
     try {
-      window.TransitOpsDB.addFuelExpense({ vehicle_id, type, liters, amount, trip_id, date, notes });
+      window.TransitOpsDB.addFuelExpense({
+        vehicle_id,
+        type,
+        liters,
+        amount,
+        trip_id,
+        date,
+        notes,
+      });
       showToast("Expense logged successfully.", "success");
       closeModal("expense-modal");
       renderExpensesTable();
@@ -1205,7 +1461,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const repFuelEfficiency = document.getElementById("rep-fuel-efficiency");
   const repTotalCost = document.getElementById("rep-total-cost");
   const repTotalRevenue = document.getElementById("rep-total-revenue");
-  
+
   const btnExportCSV = document.getElementById("btn-export-csv");
   const btnExportPDF = document.getElementById("btn-export-pdf");
 
@@ -1215,17 +1471,19 @@ document.addEventListener("DOMContentLoaded", () => {
     const expenses = window.TransitOpsDB.getFuelExpenses();
 
     // Summary calculations
-    let totalRevenue = trips.filter(t => t.status === "Completed").reduce((sum, t) => sum + (t.revenue || 0), 0);
+    let totalRevenue = trips
+      .filter((t) => t.status === "Completed")
+      .reduce((sum, t) => sum + (t.revenue || 0), 0);
     let totalCost = expenses.reduce((sum, e) => sum + e.amount, 0);
 
     // Fleet averages
-    let activeVehCount = vehicles.filter(v => v.status !== "Retired").length;
+    let activeVehCount = vehicles.filter((v) => v.status !== "Retired").length;
     let totalRoiSum = 0;
     let validRoiCount = 0;
     let totalDistanceSum = 0;
     let totalFuelSum = 0;
 
-    vehicles.forEach(v => {
+    vehicles.forEach((v) => {
       const roi = parseFloat(window.TransitOpsDB.getVehicleROI(v.id));
       if (v.status !== "Retired") {
         totalRoiSum += roi;
@@ -1233,46 +1491,61 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       // Fuel logic
-      const completedTrips = trips.filter(t => t.vehicle_id === v.id && t.status === "Completed");
-      completedTrips.forEach(t => {
+      const completedTrips = trips.filter(
+        (t) => t.vehicle_id === v.id && t.status === "Completed",
+      );
+      completedTrips.forEach((t) => {
         totalDistanceSum += t.planned_distance;
         totalFuelSum += t.fuel_consumed_liters;
       });
     });
 
-    const avgRoi = validRoiCount > 0 ? (totalRoiSum / validRoiCount).toFixed(1) : 0;
-    const avgFuelEfficiency = totalFuelSum > 0 ? (totalDistanceSum / totalFuelSum).toFixed(2) : 0;
+    const avgRoi =
+      validRoiCount > 0 ? (totalRoiSum / validRoiCount).toFixed(1) : 0;
+    const avgFuelEfficiency =
+      totalFuelSum > 0 ? (totalDistanceSum / totalFuelSum).toFixed(2) : 0;
 
     repFleetRoi.textContent = `${avgRoi}%`;
     repFuelEfficiency.textContent = `${avgFuelEfficiency} km/L`;
     repTotalCost.textContent = `$${totalCost.toLocaleString()}`;
     repTotalRevenue.textContent = `$${totalRevenue.toLocaleString()}`;
-    document.getElementById("report-generation-time").textContent = new Date().toLocaleString();
+    document.getElementById("report-generation-time").textContent =
+      new Date().toLocaleString();
 
     // Render Table
-    reportsTableBody.innerHTML = vehicles.map(v => {
-      const completedTrips = trips.filter(t => t.vehicle_id === v.id && t.status === "Completed");
-      const distance = completedTrips.reduce((sum, t) => sum + t.planned_distance, 0);
-      const vehicleExpenses = window.TransitOpsDB.getVehicleTotalCost(v.id);
-      const revenue = completedTrips.reduce((sum, t) => sum + (t.revenue || 0), 0);
-      const fuelEff = window.TransitOpsDB.getVehicleFuelEfficiency(v.id);
-      const roi = window.TransitOpsDB.getVehicleROI(v.id);
+    reportsTableBody.innerHTML = vehicles
+      .map((v) => {
+        const completedTrips = trips.filter(
+          (t) => t.vehicle_id === v.id && t.status === "Completed",
+        );
+        const distance = completedTrips.reduce(
+          (sum, t) => sum + t.planned_distance,
+          0,
+        );
+        const vehicleExpenses = window.TransitOpsDB.getVehicleTotalCost(v.id);
+        const revenue = completedTrips.reduce(
+          (sum, t) => sum + (t.revenue || 0),
+          0,
+        );
+        const fuelEff = window.TransitOpsDB.getVehicleFuelEfficiency(v.id);
+        const roi = window.TransitOpsDB.getVehicleROI(v.id);
 
-      return `
+        return `
         <tr>
           <td style="font-family: var(--font-mono); font-weight: 600; color:var(--color-primary);">${v.id}</td>
           <td>${v.name}</td>
           <td>${distance.toLocaleString()} km</td>
           <td style="font-family: var(--font-mono);">$${vehicleExpenses.toLocaleString()}</td>
           <td style="font-family: var(--font-mono);">$${revenue.toLocaleString()}</td>
-          <td>${fuelEff > 0 ? fuelEff + ' km/L' : '<span style="color:var(--text-muted)">N/A</span>'}</td>
-          <td style="font-family: var(--font-mono); font-weight:700; color: ${roi >= 0 ? 'var(--color-success)' : 'var(--color-error)'};">${roi}%</td>
+          <td>${fuelEff > 0 ? fuelEff + " km/L" : '<span style="color:var(--text-muted)">N/A</span>'}</td>
+          <td style="font-family: var(--font-mono); font-weight:700; color: ${roi >= 0 ? "var(--color-success)" : "var(--color-error)"};">${roi}%</td>
           <td>
             <span class="status-badge ${v.status.toLowerCase().replace(" ", "_")}">${v.status}</span>
           </td>
         </tr>
       `;
-    }).join("");
+      })
+      .join("");
 
     lucide.createIcons();
   }
@@ -1283,13 +1556,22 @@ document.addEventListener("DOMContentLoaded", () => {
     const trips = window.TransitOpsDB.getTrips();
 
     let csvContent = "data:text/csv;charset=utf-8,";
-    csvContent += "Registration No,Model,Total Distance (km),Total Expenses ($),Total Revenue ($),Fuel Efficiency (km/L),ROI (%),Status\n";
+    csvContent +=
+      "Registration No,Model,Total Distance (km),Total Expenses ($),Total Revenue ($),Fuel Efficiency (km/L),ROI (%),Status\n";
 
-    vehicles.forEach(v => {
-      const completedTrips = trips.filter(t => t.vehicle_id === v.id && t.status === "Completed");
-      const distance = completedTrips.reduce((sum, t) => sum + t.planned_distance, 0);
+    vehicles.forEach((v) => {
+      const completedTrips = trips.filter(
+        (t) => t.vehicle_id === v.id && t.status === "Completed",
+      );
+      const distance = completedTrips.reduce(
+        (sum, t) => sum + t.planned_distance,
+        0,
+      );
       const vehicleExpenses = window.TransitOpsDB.getVehicleTotalCost(v.id);
-      const revenue = completedTrips.reduce((sum, t) => sum + (t.revenue || 0), 0);
+      const revenue = completedTrips.reduce(
+        (sum, t) => sum + (t.revenue || 0),
+        0,
+      );
       const fuelEff = window.TransitOpsDB.getVehicleFuelEfficiency(v.id);
       const roi = window.TransitOpsDB.getVehicleROI(v.id);
 
@@ -1299,7 +1581,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `transitops_roi_report_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute(
+      "download",
+      `transitops_roi_report_${new Date().toISOString().split("T")[0]}.csv`,
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1309,19 +1594,30 @@ document.addEventListener("DOMContentLoaded", () => {
   // Export PDF Report using html2pdf
   btnExportPDF.addEventListener("click", () => {
     const element = document.getElementById("pdf-report-area");
-    
+
     // Customize PDF properties
     const opt = {
-      margin:       0.5,
-      filename:     `transitops_analytics_${new Date().toISOString().split('T')[0]}.pdf`,
-      image:        { type: 'jpeg', quality: 0.98 },
-      html2canvas:  { scale: 2, backgroundColor: currentTheme === "dark" ? "#0f172a" : "#ffffff" },
-      jsPDF:        { unit: 'in', format: 'letter', orientation: 'landscape' }
+      margin: 0.5,
+      filename: `transitops_analytics_${new Date().toISOString().split("T")[0]}.pdf`,
+      image: { type: "jpeg", quality: 0.98 },
+      html2canvas: {
+        scale: 2,
+        backgroundColor: currentTheme === "dark" ? "#0f172a" : "#ffffff",
+      },
+      jsPDF: { unit: "in", format: "letter", orientation: "landscape" },
     };
 
-    html2pdf().set(opt).from(element).save()
-      .then(() => showToast("PDF performance report generated and downloaded.", "success"))
-      .catch(err => showToast("Failed to compile PDF: " + err, "error"));
+    html2pdf()
+      .set(opt)
+      .from(element)
+      .save()
+      .then(() =>
+        showToast(
+          "PDF performance report generated and downloaded.",
+          "success",
+        ),
+      )
+      .catch((err) => showToast("Failed to compile PDF: " + err, "error"));
   });
 
   // ==================== DOCUMENT MANAGER SYSTEM ====================
@@ -1331,7 +1627,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const docUploadForm = document.getElementById("doc-upload-form");
   const docEntitySelectType = document.getElementById("doc-entity-type");
   const docEntitySelectId = document.getElementById("doc-entity-id");
-  const simulatedDocsContainer = document.getElementById("simulated-docs-container");
+  const simulatedDocsContainer = document.getElementById(
+    "simulated-docs-container",
+  );
 
   function openDocumentManager(entityType, entityId) {
     docEntitySelectType.value = entityType;
@@ -1345,10 +1643,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderDocumentsList(type, id) {
     let docs = [];
     if (type === "vehicle") {
-      const v = window.TransitOpsDB.getVehicles().find(v => v.id === id);
+      const v = window.TransitOpsDB.getVehicles().find((v) => v.id === id);
       docs = v ? v.documents : [];
     } else {
-      const d = window.TransitOpsDB.getDrivers().find(d => d.id === id);
+      const d = window.TransitOpsDB.getDrivers().find((d) => d.id === id);
       docs = d ? d.documents : [];
     }
 
@@ -1359,69 +1657,98 @@ document.addEventListener("DOMContentLoaded", () => {
 
     simulatedDocsContainer.innerHTML = `
       <div class="document-list">
-        ${docs.map((doc, idx) => `
+        ${docs
+          .map(
+            (doc, idx) => `
           <div class="document-item">
             <a href="#" class="view-mock-file" data-file="${doc}"><i data-lucide="file-text"></i> ${doc}</a>
             <button class="document-delete delete-mock-doc" data-idx="${idx}">&times;</button>
           </div>
-        `).join("")}
+        `,
+          )
+          .join("")}
       </div>
     `;
 
     lucide.createIcons();
 
     // Hook simulated file viewer
-    simulatedDocsContainer.querySelectorAll(".view-mock-file").forEach(link => {
-      link.addEventListener("click", (e) => {
-        e.preventDefault();
-        const fName = link.getAttribute("data-file");
-        showToast(`Simulated opening of file resource '${fName}' in a secure document container.`, "success");
+    simulatedDocsContainer
+      .querySelectorAll(".view-mock-file")
+      .forEach((link) => {
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          const fName = link.getAttribute("data-file");
+          showToast(
+            `Simulated opening of file resource '${fName}' in a secure document container.`,
+            "success",
+          );
+        });
       });
-    });
 
     // Hook deletes
-    simulatedDocsContainer.querySelectorAll(".delete-mock-doc").forEach(btn => {
-      btn.addEventListener("click", () => {
-        if (!checkRBACAction(["fleet_manager", "safety_officer"], "manage compliance documents")) return;
-        const idx = parseInt(btn.getAttribute("data-idx"));
-        try {
-          if (type === "vehicle") {
-            const v = window.TransitOpsDB.getVehicles().find(veh => veh.id === id);
-            v.documents.splice(idx, 1);
-            window.TransitOpsDB.updateVehicle(id, { documents: v.documents });
-          } else {
-            const d = window.TransitOpsDB.getDrivers().find(drv => drv.id === id);
-            d.documents.splice(idx, 1);
-            window.TransitOpsDB.updateDriver(id, { documents: d.documents });
+    simulatedDocsContainer
+      .querySelectorAll(".delete-mock-doc")
+      .forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (
+            !checkRBACAction(
+              ["fleet_manager", "safety_officer"],
+              "manage compliance documents",
+            )
+          )
+            return;
+          const idx = parseInt(btn.getAttribute("data-idx"));
+          try {
+            if (type === "vehicle") {
+              const v = window.TransitOpsDB.getVehicles().find(
+                (veh) => veh.id === id,
+              );
+              v.documents.splice(idx, 1);
+              window.TransitOpsDB.updateVehicle(id, { documents: v.documents });
+            } else {
+              const d = window.TransitOpsDB.getDrivers().find(
+                (drv) => drv.id === id,
+              );
+              d.documents.splice(idx, 1);
+              window.TransitOpsDB.updateDriver(id, { documents: d.documents });
+            }
+            showToast("Document deleted.", "success");
+            renderDocumentsList(type, id);
+            if (type === "vehicle") renderVehiclesTable();
+            else renderDriversTable();
+          } catch (err) {
+            showToast(err.message, "error");
           }
-          showToast("Document deleted.", "success");
-          renderDocumentsList(type, id);
-          if (type === "vehicle") renderVehiclesTable();
-          else renderDriversTable();
-        } catch (err) {
-          showToast(err.message, "error");
-        }
+        });
       });
-    });
   }
 
   docUploadForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (!checkRBACAction(["fleet_manager", "safety_officer"], "upload compliance documents")) return;
-    
+    if (
+      !checkRBACAction(
+        ["fleet_manager", "safety_officer"],
+        "upload compliance documents",
+      )
+    )
+      return;
+
     const type = docEntitySelectType.value;
     const id = docEntitySelectId.value;
     const docName = document.getElementById("doc-name").value.trim();
 
     try {
       if (type === "vehicle") {
-        const v = window.TransitOpsDB.getVehicles().find(veh => veh.id === id);
+        const v = window.TransitOpsDB.getVehicles().find(
+          (veh) => veh.id === id,
+        );
         const docs = v.documents || [];
         docs.push(docName);
         window.TransitOpsDB.updateVehicle(id, { documents: docs });
         renderVehiclesTable();
       } else {
-        const d = window.TransitOpsDB.getDrivers().find(drv => drv.id === id);
+        const d = window.TransitOpsDB.getDrivers().find((drv) => drv.id === id);
         const docs = d.documents || [];
         docs.push(docName);
         window.TransitOpsDB.updateDriver(id, { documents: docs });
@@ -1445,12 +1772,12 @@ document.addEventListener("DOMContentLoaded", () => {
     window.TransitOpsDB.reset();
     walkthroughStep = 0;
     // Reset steps UI styling
-    document.querySelectorAll(".step-card").forEach(c => {
+    document.querySelectorAll(".step-card").forEach((c) => {
       c.className = "step-card";
     });
     walkthroughLog.textContent = "Database restored to seeds. Workflow ready.";
     showToast("Database and logs reset to original seed state.", "success");
-    
+
     if (activeTab === "dashboard") {
       updateDashboardKPIs();
       renderDashboardCharts();
@@ -1459,7 +1786,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   btnRunWorkflow.addEventListener("click", async () => {
     if (walkthroughStep >= 6) {
-      walkthroughLog.textContent = "Workflow completed! Click Reset State to test again.";
+      walkthroughLog.textContent =
+        "Workflow completed! Click Reset State to test again.";
       return;
     }
 
@@ -1472,7 +1800,7 @@ document.addEventListener("DOMContentLoaded", () => {
         updateStepUI("step-1", "active");
         walkthroughLog.textContent = "Step 1: Registering vehicle 'Van-05'...";
         await sleep(1000);
-        
+
         window.TransitOpsDB.addVehicle({
           id: "Van-05",
           name: "Chevrolet Express Cargo",
@@ -1480,15 +1808,16 @@ document.addEventListener("DOMContentLoaded", () => {
           max_load: 500,
           odometer: 12000,
           acquisition_cost: 28000,
-          status: "Available"
+          status: "Available",
         });
-        
+
         updateStepUI("step-1", "completed");
-        walkthroughLog.textContent = "SUCCESS: 'Van-05' registered (500kg limit, status: Available).";
+        walkthroughLog.textContent =
+          "SUCCESS: 'Van-05' registered (500kg limit, status: Available).";
         showToast("Step 1 Complete: Van-05 registered.", "success");
         walkthroughStep = 1;
       }
-      
+
       // Step 2: Register driver 'Alex' with a valid driving license
       else if (walkthroughStep === 1) {
         updateStepUI("step-2", "active");
@@ -1498,7 +1827,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // Add 1 year to license validity
         const expiry = new Date();
         expiry.setFullYear(expiry.getFullYear() + 1);
-        const expiryStr = expiry.toISOString().split('T')[0];
+        const expiryStr = expiry.toISOString().split("T")[0];
 
         window.TransitOpsDB.addDriver({
           id: "DL-ALEX99",
@@ -1507,11 +1836,13 @@ document.addEventListener("DOMContentLoaded", () => {
           license_expiry: expiryStr,
           contact: "+1 (555) 444-2222",
           safety_score: 95,
-          status: "Available"
+          status: "Available",
         });
 
         updateStepUI("step-2", "completed");
-        walkthroughLog.textContent = "SUCCESS: Driver 'Alex' registered with valid CDL expiry: " + expiryStr;
+        walkthroughLog.textContent =
+          "SUCCESS: Driver 'Alex' registered with valid CDL expiry: " +
+          expiryStr;
         showToast("Step 2 Complete: Driver Alex registered.", "success");
         walkthroughStep = 2;
       }
@@ -1519,7 +1850,8 @@ document.addEventListener("DOMContentLoaded", () => {
       // Step 3: Create a trip with cargo weight = 450kg
       else if (walkthroughStep === 2) {
         updateStepUI("step-3", "active");
-        walkthroughLog.textContent = "Step 3: Creating Draft Trip with Cargo Weight = 450 kg...";
+        walkthroughLog.textContent =
+          "Step 3: Creating Draft Trip with Cargo Weight = 450 kg...";
         await sleep(1000);
 
         window.TransitOpsDB.addTrip({
@@ -1529,11 +1861,12 @@ document.addEventListener("DOMContentLoaded", () => {
           driver_id: "DL-ALEX99",
           cargo_weight: 450,
           planned_distance: 60,
-          revenue: 150
+          revenue: 150,
         });
 
         updateStepUI("step-3", "completed");
-        walkthroughLog.textContent = "SUCCESS: Draft Trip created. Cargo weight (450kg) verified ≤ Van-05 capacity (500kg).";
+        walkthroughLog.textContent =
+          "SUCCESS: Draft Trip created. Cargo weight (450kg) verified ≤ Van-05 capacity (500kg).";
         showToast("Step 3 Complete: Draft Trip created.", "success");
         walkthroughStep = 3;
       }
@@ -1546,18 +1879,27 @@ document.addEventListener("DOMContentLoaded", () => {
 
         // Find the trip we just created
         const trips = window.TransitOpsDB.getTrips();
-        const trip = trips.find(t => t.vehicle_id === "VAN-05" && t.status === "Draft");
-        
+        const trip = trips.find(
+          (t) => t.vehicle_id === "VAN-05" && t.status === "Draft",
+        );
+
         if (trip) {
           window.TransitOpsDB.dispatchTrip(trip.id);
-          
+
           // Verify status
-          const vehicle = window.TransitOpsDB.getVehicles().find(v => v.id === "VAN-05");
-          const driver = window.TransitOpsDB.getDrivers().find(d => d.id === "DL-ALEX99");
+          const vehicle = window.TransitOpsDB.getVehicles().find(
+            (v) => v.id === "VAN-05",
+          );
+          const driver = window.TransitOpsDB.getDrivers().find(
+            (d) => d.id === "DL-ALEX99",
+          );
 
           updateStepUI("step-4-5", "completed");
           walkthroughLog.textContent = `SUCCESS: Trip dispatched! Van-05 status: '${vehicle.status}', Alex status: '${driver.status}'.`;
-          showToast("Step 4 Complete: Trip Dispatched & status set to On Trip.", "success");
+          showToast(
+            "Step 4 Complete: Trip Dispatched & status set to On Trip.",
+            "success",
+          );
           walkthroughStep = 4;
         } else {
           throw new Error("Could not locate the draft trip.");
@@ -1567,22 +1909,32 @@ document.addEventListener("DOMContentLoaded", () => {
       // Step 6 & 7: Complete the trip
       else if (walkthroughStep === 4) {
         updateStepUI("step-6-7", "active");
-        walkthroughLog.textContent = "Step 5: Completing trip. Recording fuel and odometer...";
+        walkthroughLog.textContent =
+          "Step 5: Completing trip. Recording fuel and odometer...";
         await sleep(1000);
 
         const trips = window.TransitOpsDB.getTrips();
-        const trip = trips.find(t => t.vehicle_id === "VAN-05" && t.status === "Dispatched");
-        
+        const trip = trips.find(
+          (t) => t.vehicle_id === "VAN-05" && t.status === "Dispatched",
+        );
+
         if (trip) {
           // Completed with 12060 odo and 12 Liters of fuel
           window.TransitOpsDB.completeTrip(trip.id, 12060, 12);
-          
-          const vehicle = window.TransitOpsDB.getVehicles().find(v => v.id === "VAN-05");
-          const driver = window.TransitOpsDB.getDrivers().find(d => d.id === "DL-ALEX99");
+
+          const vehicle = window.TransitOpsDB.getVehicles().find(
+            (v) => v.id === "VAN-05",
+          );
+          const driver = window.TransitOpsDB.getDrivers().find(
+            (d) => d.id === "DL-ALEX99",
+          );
 
           updateStepUI("step-6-7", "completed");
           walkthroughLog.textContent = `SUCCESS: Trip finished. Odo: ${vehicle.odometer}km. Statuses: Vehicle: '${vehicle.status}', Driver: '${driver.status}'.`;
-          showToast("Step 5 Complete: Trip Completed. Status restored to Available.", "success");
+          showToast(
+            "Step 5 Complete: Trip Completed. Status restored to Available.",
+            "success",
+          );
           walkthroughStep = 5;
         } else {
           throw new Error("Could not locate dispatched trip.");
@@ -1592,21 +1944,27 @@ document.addEventListener("DOMContentLoaded", () => {
       // Step 8: Create a maintenance record
       else if (walkthroughStep === 5) {
         updateStepUI("step-8", "active");
-        walkthroughLog.textContent = "Step 6: Creating active maintenance (Oil Change) for Van-05...";
+        walkthroughLog.textContent =
+          "Step 6: Creating active maintenance (Oil Change) for Van-05...";
         await sleep(1000);
 
         window.TransitOpsDB.addMaintenanceLog({
           vehicle_id: "VAN-05",
           description: "Engine Oil Change & Air Filter",
           cost: 85,
-          date: new Date().toISOString().split('T')[0]
+          date: new Date().toISOString().split("T")[0],
         });
 
-        const vehicle = window.TransitOpsDB.getVehicles().find(v => v.id === "VAN-05");
+        const vehicle = window.TransitOpsDB.getVehicles().find(
+          (v) => v.id === "VAN-05",
+        );
 
         updateStepUI("step-8", "completed");
         walkthroughLog.textContent = `SUCCESS: Maintenance logged. Van-05 status set to '${vehicle.status}'. It is hidden from dispatch select lists.`;
-        showToast("Step 6 Complete: Vehicle put in maintenance (In Shop).", "success");
+        showToast(
+          "Step 6 Complete: Vehicle put in maintenance (In Shop).",
+          "success",
+        );
         walkthroughStep = 6;
         btnRunWorkflow.textContent = "Workflow Completed";
       }
@@ -1617,7 +1975,6 @@ document.addEventListener("DOMContentLoaded", () => {
         renderDashboardCharts();
       }
       checkComplianceAlerts();
-
     } catch (err) {
       walkthroughLog.textContent = `ERROR: ${err.message}`;
       showToast(err.message, "error");
@@ -1635,7 +1992,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   // ==================== MODAL OVERLAY TRANSITIONS ====================
@@ -1653,7 +2010,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Close modals when close buttons clicked
-  document.querySelectorAll("[data-close-modal]").forEach(btn => {
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const modalId = btn.getAttribute("data-close-modal");
       closeModal(modalId);
@@ -1661,12 +2018,11 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // Close modals when clicking outside content
-  document.querySelectorAll(".modal-overlay").forEach(overlay => {
+  document.querySelectorAll(".modal-overlay").forEach((overlay) => {
     overlay.addEventListener("click", (e) => {
       if (e.target === overlay) {
         closeModal(overlay.id);
       }
     });
   });
-
 });
